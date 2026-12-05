@@ -361,7 +361,7 @@ function rulesBox() {
     '<div class="tiny" style="margin-top:4px">ब्रेक पर जाते समय क्लॉक-आउट और वापस आकर क्लॉक-इन करना ज़रूरी है। भूलने पर उस दिन आपके घंटों में से 30 मिनट की जगह <b>1 घंटा</b> बिना वेतन काटा जाएगा।</div>' +
     '<hr style="border:0;border-top:1px solid rgba(0,0,0,.12);margin:8px 0">' +
     '<b>⚠️ Shift clock-in and clock-out</b><br>If you forget to clock in or out for your shift, the time of your <b>last login on the billing app</b> will be taken as your time. If you forgot to clock out, tell your manager <b>by ' + byTxt + ' the next day</b>. After that, the time in the app is final and will <b>not</b> be changed.' +
-    '<div class="tiny" style="margin-top:4px">शिफ्ट में क्लॉक-इन या क्लॉक-आउट भूलने पर बिलिंग ऐप पर आपके आखिरी लॉगिन का समय माना जाएगा। क्लॉक-आउट भूल गए हैं तो <b>अगले दिन दोपहर ' + esc(by) + ' बजे तक</b> अपने मैनेजर को बताएं। उसके बाद ऐप का समय ही अंतिम होगा और बदला नहीं जाएगा।</div>' +
+    '<div class="tiny" style="margin-top:4px">शिफ्ट में क्लॉक-इन या क्लॉक-आउट भूलने पर बिलिंग ऐप पर आपके आखिरी लॉगिन का समय माना जाएगा। क्लॉक-आउट भूल गए हैं तो <b>अगले दिन ' + (Number(by.slice(0, 2)) % 12 || 12) + (by.slice(3) !== '00' ? ':' + by.slice(3) : '') + ' बजे तक</b> अपने मैनेजर को बताएं। उसके बाद ऐप का समय ही अंतिम होगा और बदला नहीं जाएगा।</div>' +
     (miss ? '<hr style="border:0;border-top:1px solid rgba(0,0,0,.12);margin:8px 0"><b>Your last 7 days:</b>' + miss : '') + '</div>';
 }
 function viewToday(m) {
