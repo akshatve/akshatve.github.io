@@ -103,6 +103,9 @@ const DEFAULT_SETTINGS = [
   ['Unpaid break (min per shift)', 30, 'Owner 18 Nov 2026: every shift has a 30-min break that is NOT paid. It is taken off the hours worked even if the person did not clock the break. 0 = off.'],
   ['Unpaid break from', '2026-11-01', 'Working days from this date have the unpaid break taken off their hours.'],
   ['Break clock-out mandatory from', '2026-11-17', 'From this date staff MUST tap "Start break" and "Back from break" for their 30-min break. A day without it is flagged "Break not clocked" (30 min is still taken off). A forgotten punch must be told to the manager the SAME DAY; the manager corrects it in the app that day (earlier days only the owner).'],
+  ['Missed break penalty (min)', 60, 'Owner 5 Dec 2026: from "Break penalty from", a working day where the break was NOT clocked (no "Start break"), or "Back from break" was never tapped, has this many minutes taken off as unpaid instead of the normal 30-min break. 0 = off.'],
+  ['Break penalty from', '2026-12-06', 'First working day the missed-break penalty above applies to.'],
+  ['Staff report by (next day)', '13:00', 'Owner 5 Dec 2026: staff must tell their manager about a forgotten clock-out or break by this time the NEXT day (shown as a warning on every main page). The manager can correct the day until the end of that next day; after that the app times are final and only the owner can change them.'],
   ['Late grace (min)', 5, 'Coming in up to this many minutes late is not counted (the owner can excuse a late day).'],
   ['Geofence radius (m)', 200, 'Default for a location; each location can have its own radius in the Locations tab.'],
   ['Max GPS error (m)', 250, 'Clock-ins with a worse GPS reading are refused (ask the person to wait a few seconds / step near the entrance).'],
@@ -1035,8 +1038,15 @@ function dayCalc_(date, s, ro, ps, fx, live) {
   // 18 Nov 2026 (owner): 30-min break per shift is unpaid and mandatory – taken off the hours even when the break was not clocked
   const ub = liveNow ? 0 : unpaidBreak_(date);
   out.unpaidBreak = ub;
-  out.worked = Math.max(0, outMin - inMin - Math.max(out.breakMin, ub));
-  if (ub && out.breakMin < ub && !(fx && fx.brk !== '' && fx.brk != null)) {
+  // 5 Dec 2026 (owner): from "Break penalty from", a break not clocked (or never clocked back) = 60 min unpaid instead of 30 (penalty)
+  const penMin = setn_('Missed break penalty (min)', 60), brkFixed = !!(fx && fx.brk !== '' && fx.brk != null);
+  let penExtra = 0;
+  if (!liveNow && ub && penMin > ub && !nonWork && !brkFixed && date >= ymdSet_('Break penalty from', '2026-12-06')) {
+    if (openBreak) { out.breakMin = penMin; out.extraBreak = Math.max(0, penMin - allow); out.breakPenalty = penMin; out.flags.push('Break not clocked back – ' + penMin + ' min unpaid (penalty)'); }
+    else if (!valid.some(p => p.type === 'BO')) { penExtra = penMin - ub; out.extraBreak += penExtra; out.breakPenalty = penMin; out.flags.push('Break not clocked – ' + penMin + ' min unpaid (penalty)'); }
+  }
+  out.worked = Math.max(0, outMin - inMin - Math.max(out.breakMin, ub) - penExtra);
+  if (ub && out.breakMin < ub && !brkFixed && !out.breakPenalty) {
     const must = ymdSet_('Break clock-out mandatory from', '2026-11-17');
     if (date >= must) out.flags.push('Break not clocked' + (out.breakMin ? ' (only ' + out.breakMin + ' min)' : '') + ' – ' + ub + ' min unpaid break taken off');
   }
@@ -1067,6 +1077,7 @@ function dayCalc_(date, s, ro, ps, fx, live) {
   return out;
 }
 /** Minutes of unpaid break for a working day (0 before "Unpaid break from"). */
+function fixUntil_() { const v = setv_('Staff report by (next day)'); const t = v instanceof Date ? hmOf_(v) : String(v || '13:00').trim(); return /^\d{1,2}:\d{2}$/.test(t) ? ('0' + t).slice(-5) : '13:00'; }
 function unpaidBreak_(date) {
   const m = setn_('Unpaid break (min per shift)', 30);
   return m > 0 && date >= ymdSet_('Unpaid break from', '2026-11-01') ? m : 0;
@@ -1163,7 +1174,11 @@ function fixDay_(d, me) {
     if (norm_(s.name) === norm_(me.name)) throw new Error('You cannot change your own earlier days – ask the owner.');
     if (s.role === 'Manager') throw new Error('Only the owner can change a manager\'s earlier days.');
   }
-  const canT = past ? (can_(me, 'pastTimes') && (me.owner || s.role !== 'Manager')) : can_(me, 'times'), canP = can_(me, 'payAdj');
+  // 5 Dec 2026 (owner): staff report a forgotten clock-out / break by 1 pm the NEXT day; the manager can correct the day until the
+  // end of that next day. After that the app times are final and only the owner can change them.
+  const inWindow = past && d.date === addDays_(today_(), -1);
+  const canT = past ? (me.owner || (inWindow && (can_(me, 'times') || can_(me, 'pastTimes')))) : can_(me, 'times'), canP = can_(me, 'payAdj');
+  const lockMsg = 'Locked: managers can correct a day only until the end of the next day. The app times are now final – only the owner can change them.';
   lock_(() => {
     const sh = tab_('fix'), all = rows_('fix'), i = all.findIndex(r => ymd_(r[0]) === d.date && norm_(r[1]) === norm_(s.name));
     const old = i >= 0 ? all[i] : [d.date, s.name, '', '', '', '', 0, '', '', '', '', ''];
@@ -1171,7 +1186,7 @@ function fixDay_(d, me) {
     const tWant = [d.status || '', d.in ? hm_(d.in) : '', d.out ? hm_(d.out) : '', d.brk === '' || d.brk == null ? '' : n_(d.brk)];
     const tOld = [s_(old[2]), hm_(old[3]), hm_(old[4]), old[5] === '' ? '' : n_(old[5])];
     if (tWant.some((v, k) => String(v) !== String(tOld[k]))) {
-      if (!canT) throw new Error('Only the owner (or someone given the right) can change in / out times, breaks or the day status.');
+      if (!canT) throw new Error(past && !me.owner && !inWindow ? lockMsg : 'Only the owner (or someone given the right) can change in / out times, breaks or the day status.');
       row[2] = tWant[0]; row[3] = tWant[1]; row[4] = tWant[2]; row[5] = tWant[3];
     }
     const pWant = [n_(d.ot), d.lateOk ? 'Yes' : '', n_(d.brkPaid) || ''], pOld = [n_(old[6]), s_(old[10]) === 'Yes' ? 'Yes' : '', n_(old[11]) || ''];
@@ -1826,9 +1841,16 @@ function boot_(me, token) {
   const s = me.owner ? staffByName_(me.name) : myStaff_(me);
   const out = { me: { name: me.name, role: me.role, home: me.home, admin: me.admin, pay: me.pay, owner: me.owner, rights: me.rights, staffLoc: s ? s.loc : '' },
     shifts: { M: shiftTimes_('M'), E: shiftTimes_('E') }, modes: TRIP_MODES.map(m => ({ key: m[0], label: m[1], kind: m[2], receipt: !!RECEIPT_NEEDED[m[0]] })),
-    selfie: setv_('Selfie required') === 'Yes', breakAllow: setn_('Break allowed (min per shift)', 30), unpaidBreak: setn_('Unpaid break (min per shift)', 30), breakMust: ymdSet_('Break clock-out mandatory from', '2026-11-17'), grace: setn_('Late grace (min)', 5), maxAcc: setn_('Max GPS error (m)', 250), rates: { bike: setn_('Bike rate ₹/km', 4), car: setn_('Car rate ₹/km', 10) }, claimDays: setn_('Claim within (days)', 7),
+    selfie: setv_('Selfie required') === 'Yes', breakAllow: setn_('Break allowed (min per shift)', 30), unpaidBreak: setn_('Unpaid break (min per shift)', 30), breakMust: ymdSet_('Break clock-out mandatory from', '2026-11-17'), breakPen: setn_('Missed break penalty (min)', 60), breakPenFrom: ymdSet_('Break penalty from', '2026-12-06'), fixUntil: fixUntil_(), grace: setn_('Late grace (min)', 5), maxAcc: setn_('Max GPS error (m)', 250), rates: { bike: setn_('Bike rate ₹/km', 4), car: setn_('Car rate ₹/km', 10) }, claimDays: setn_('Claim within (days)', 7),
     locations: locs_(false).map(l => ({ name: l.name, type: l.type, lat: l.lat, lng: l.lng, radius: l.radius })) };
-  if (s && tracked_(s)) { out.day = myDay_(me); out.weeks = myRota_(me); }
+  if (s && tracked_(s)) {
+    out.day = myDay_(me); out.weeks = myRota_(me);
+    // 5 Dec 2026 (owner): last 7 days with a break penalty or a missing clock-out, shown on the person's main page
+    try {
+      out.misses = daysFor_([s.name], addDays_(today_(), -7), addDays_(today_(), -1), false).filter(x => x.breakPenalty || x.lastSeen)
+        .map(x => ({ date: x.date, brk: x.breakPenalty || 0, out: x.lastSeen ? x.out : '', bill: x.billSeen ? 1 : 0, fixed: !!x.fixed }));
+    } catch (e) { out.misses = []; }
+  }
   if (me.admin) {
     const staff = staffAll_().filter(x => x.active && (inScope_(me, x.loc) || !x.loc)).map(x => norm_(x.name));
     out.pendingTrips = can_(me, 'trips') ? tripRows_().filter(t => t.status === 'Submitted' && staff.indexOf(norm_(t.name)) >= 0).length : 0;
