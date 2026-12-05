@@ -349,6 +349,21 @@ function go(t) {
 async function refreshBoot() { const b = await call('boot'); S.b = b; try { store.set('snap', JSON.stringify({ tok: S.token.slice(-12), at: Date.now(), b: b })); } catch (e) { } const tb = document.querySelectorAll('nav.tabs button'); if (tb.length !== tabList().length) shell(); return b; }
 
 /* ───────────── TODAY (clock in / break / out) ───────────── */
+/** 5 Dec 2026 (owner): rules shown on every person's main page (English + Hindi), plus their own misses of the last 7 days. */
+function rulesBox() {
+  const pen = S.b.breakPen || 60, by = S.b.fixUntil || '13:00';
+  const byTxt = (h => (h % 12 || 12) + (by.slice(3) !== '00' ? ':' + by.slice(3) : '') + (h < 12 ? ' am' : ' pm'))(Number(by.slice(0, 2)));
+  const miss = (S.b.misses || []).filter(x => !x.fixed).map(x => '<div>• <b>' + esc(dLabel(x.date)) + '</b>: ' +
+    [x.brk ? 'you did not clock out for your break – ' + (x.brk >= 60 && x.brk % 60 === 0 ? (x.brk / 60) + ' hr' : x.brk + ' min') + ' deducted' : '',
+     x.out ? 'no clock-out – counted to ' + esc(x.out) + (x.bill ? ' (last billing-app activity)' : ' (last seen)') : ''].filter(Boolean).join('; ') + '</div>').join('');
+  return '<div class="warnbox bad" style="font-size:12.5px;line-height:1.45">' +
+    '<b>⚠️ Breaks: always clock out and clock back in</b><br>From 6 Dec 2026, clocking out for your break and clocking back in is compulsory. If you forget, <b>1 hour (' + pen + ' min)</b> is taken off your hours for that day as unpaid, instead of the normal 30 minutes.' +
+    '<div class="tiny" style="margin-top:4px">ब्रेक पर जाते समय क्लॉक-आउट और वापस आकर क्लॉक-इन करना ज़रूरी है। भूलने पर उस दिन आपके घंटों में से 30 मिनट की जगह <b>1 घंटा</b> बिना वेतन काटा जाएगा।</div>' +
+    '<hr style="border:0;border-top:1px solid rgba(0,0,0,.12);margin:8px 0">' +
+    '<b>⚠️ Shift clock-in and clock-out</b><br>If you forget to clock in or out for your shift, the time of your <b>last login on the billing app</b> will be taken as your time. If you forgot to clock out, tell your manager <b>by ' + byTxt + ' the next day</b>. After that, the time in the app is final and will <b>not</b> be changed.' +
+    '<div class="tiny" style="margin-top:4px">शिफ्ट में क्लॉक-इन या क्लॉक-आउट भूलने पर बिलिंग ऐप पर आपके आखिरी लॉगिन का समय माना जाएगा। क्लॉक-आउट भूल गए हैं तो <b>अगले दिन दोपहर ' + esc(by) + ' बजे तक</b> अपने मैनेजर को बताएं। उसके बाद ऐप का समय ही अंतिम होगा और बदला नहीं जाएगा।</div>' +
+    (miss ? '<hr style="border:0;border-top:1px solid rgba(0,0,0,.12);margin:8px 0"><b>Your last 7 days:</b>' + miss : '') + '</div>';
+}
 function viewToday(m) {
   const d = S.b.day;
   if (S.stale && d.date !== today()) { m.innerHTML = '<div class="card clock"><div class="date">' + esc(dLabel(today())) + '</div><div class="st">Loading today…</div><div class="spin" style="margin:14px 0"></div></div>'; return; }
@@ -358,7 +373,8 @@ function viewToday(m) {
   const last = d.punches[d.punches.length - 1];
   let status = 'Not clocked in', sub = shiftTxt;
   const noBrk = S.b.unpaidBreak && today() >= (S.b.breakMust || '9999') && !d.punches.some(p => p.type === 'BO');
-  if (st === 'IN') { status = 'Working'; sub = 'Since ' + (d.punches.filter(p => p.type === 'IN').pop() || {}).time + ' · worked ' + hmin(c.worked) + (noBrk ? ' · ⚠ take your ' + S.b.unpaidBreak + '-min break: tap Start break and Back from break (unpaid, compulsory)' : ''); }
+  const penOn = S.b.breakPen > S.b.unpaidBreak && (d.date || today()) >= (S.b.breakPenFrom || '9999');
+  if (st === 'IN') { status = 'Working'; sub = 'Since ' + (d.punches.filter(p => p.type === 'IN').pop() || {}).time + ' · worked ' + hmin(c.worked) + (noBrk ? ' · ⚠ take your ' + S.b.unpaidBreak + '-min break: tap Start break and Back from break (unpaid, compulsory' + (penOn ? '; if not clocked, 1 hr is deducted' : '') + ')' : ''); }
   if (st === 'BREAK') { status = 'On break'; sub = 'Since ' + last.time; }
   if (st === 'OUT') { status = 'Clocked out at ' + last.time; sub = 'Worked ' + hmin(c.worked) + (c.breakMin ? ' · break ' + c.breakMin + ' min' : ''); }
   const shiftLen = sh && sh.start ? ((toMin(sh.end) - toMin(sh.start) + 1440) % 1440 || 1440) : 540;   // shifts can end after midnight
@@ -371,7 +387,7 @@ function viewToday(m) {
     BREAK: '<button class="btn ok huge" data-p="BI">↩ Back from break</button><div style="height:10px"></div><button class="btn ghost full" data-p="OUT">Clock out (end of day)</button>'
   }[st];
   const nightShift = d.date && d.date !== today();
-  m.innerHTML = '<div class="card clock"><div class="date">' + esc(nightShift ? 'Shift of ' + dLabel(d.date) + ' (after midnight)' : dLabel(today())) + (sh && sh.event ? ' · 🎪 ' + esc(sh.loc) : '') + '</div><div class="time" id="clk"></div>' +
+  m.innerHTML = rulesBox() + '<div class="card clock"><div class="date">' + esc(nightShift ? 'Shift of ' + dLabel(d.date) + ' (after midnight)' : dLabel(today())) + (sh && sh.event ? ' · 🎪 ' + esc(sh.loc) : '') + '</div><div class="time" id="clk"></div>' +
     '<div class="st">' + esc(status) + '</div><div class="sub" id="sub">' + esc(sub) + '</div>' +
     (st !== 'OUT_NONE' ? '<div class="meter"><i style="width:' + pct + '%"></i></div><div class="sub" style="margin-top:4px">' + hmin(c.credited) + ' of ' + hmin(shiftLen) + ' shift' + (c.late ? ' · late ' + c.late + ' min' : '') + '</div>' : '') +
     (st === 'BREAK' ? '<div class="sub" id="brk" style="margin-top:6px"></div>' : '') + '</div>' +
@@ -393,7 +409,9 @@ async function doPunch(type, reason, selfieData) {
   const label = { IN: 'Clock in', BO: 'Start break', BI: 'Back from break', OUT: 'Clock out' }[type];
   const evShift = S.b.day && S.b.day.shift && S.b.day.shift.event, afterMid = S.b.day && S.b.day.date && S.b.day.date !== today();
   if (type === 'OUT' && !reason && S.b.unpaidBreak && today() >= (S.b.breakMust || '9999') && S.b.day && !(S.b.day.punches || []).some(p => p.type === 'BO') &&
-    !confirm('You have NOT clocked your ' + S.b.unpaidBreak + '-min break today.\n\nThe break is compulsory and unpaid – ' + S.b.unpaidBreak + ' min is taken off your hours anyway, and the day is marked "Break not clocked".\n\nIf you took a break and forgot to tap, tell your manager TODAY so they can correct it.\n\nClock out anyway?')) return;
+    !confirm((S.b.breakPen > S.b.unpaidBreak && ((S.b.day && S.b.day.date) || today()) >= (S.b.breakPenFrom || '9999')
+      ? 'You have NOT clocked your break today.\n\nBreak clock-out and clock-in is compulsory. If you clock out now, 1 HOUR (' + S.b.breakPen + ' min) is taken off your hours for today as unpaid, instead of 30 min.\n\nIf you took a break and forgot to tap, tell your manager by ' + (S.b.fixUntil || '13:00') + ' tomorrow.'
+      : 'You have NOT clocked your ' + S.b.unpaidBreak + '-min break today.\n\nThe break is compulsory and unpaid – ' + S.b.unpaidBreak + ' min is taken off your hours anyway, and the day is marked "Break not clocked".\n\nIf you took a break and forgot to tap, tell your manager TODAY so they can correct it.') + '\n\nClock out anyway?')) return;
   if (type === 'OUT' && !reason && !confirm(evShift || afterMid ? 'Clock out now?\n\n' + (evShift ? 'You are at an event stall' : 'It is after midnight') + ' – your clock-out time goes to the owner for approval. Until it is approved you are paid up to your rota end time.' : 'Clock out for the day?')) return;
   // location is found while the selfie is being taken (both at once = no extra waiting)
   let prog = null, lastP = null;
@@ -638,7 +656,7 @@ async function viewTeam(m, date) {
   m.querySelectorAll('.person').forEach(p => p.onclick = () => personDay(ppl.find(x => x.name === p.dataset.n), () => viewTeam(m, date)));
 }
 function personDay(x, after) {
-  const past = x.date < today(), canT = past ? (can('pastTimes') || (S.b.me && S.b.me.owner)) : can('times');
+  const past = x.date < today(), yday = (d => { d.setDate(d.getDate() - 1); return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); })(new Date(today() + 'T12:00:00')), canT = past ? ((S.b.me && S.b.me.owner) || (x.date === yday && (can('times') || can('pastTimes')))) : can('times');
   const opts = ['', 'M', 'E', 'CUST', 'OFF', 'LP', 'LU', 'HOL'];
   const sh = sheet(x.name + ' · ' + dLabel(x.date), statusChip(x) + ' <span class="small mute">' + esc(x.label) + ' ' + esc(x.start) + '–' + esc(x.end) + '</span>' +
     '<div class="kpis" style="margin:10px 0"><div class="kpi"><b>' + esc(x.in || '–') + '</b><span>in</span></div><div class="kpi"><b>' + esc(x.out || '–') + '</b><span>out</span></div><div class="kpi"><b>' + hmin(x.worked) + '</b><span>worked</span></div>' +
@@ -650,7 +668,7 @@ function personDay(x, after) {
       (p.approved === 'Pending' ? '<div class="row wrap" style="margin-top:4px;gap:6px"><span class="chip warn">Waiting</span>' + (can('approve') ? '<button class="btn ok sm" data-ap="' + p.id + '">' + (p.type === 'OUT' ? '✓ Pay till ' + esc(p.time) : /Early clock-in/.test(p.flags || '') ? '✓ Pay from ' + esc(p.time) : 'Approve') + '</button><button class="btn ghost sm" data-rj="' + p.id + '">' + (p.type === 'OUT' ? 'Only till rota end' : /Early clock-in/.test(p.flags || '') ? 'Only from rota start' : 'Reject') + '</button>' : '') + '</div>' : p.approved === 'No' ? '<span class="chip bad">Rejected</span>' : '') + '</div>' +
       (p.selfie ? '<button class="btn ghost sm" data-ph="' + p.id + '">📷</button>' : '') + '</div>').join('') : '<p class="small mute">No entries.</p>') + '</div></div>' +
     ((canT || can('payAdj')) ? '<h3 style="font-size:12px;color:var(--mute)">CORRECT THIS DAY</h3><div class="card">' +
-    (past ? '<div class="warnbox">Earlier day – only the owner can change a manager\'s day; for staff, the owner or a person given the "earlier days" right. Write the genuine reason in full.</div>' : '') +
+    (past ? '<div class="warnbox">Earlier day – a manager can correct a staff member\'s times only until the end of the next day (staff must report by ' + esc(S.b.fixUntil || '13:00') + '); after that only the owner. A manager\'s own days: only the owner. Write the genuine reason in full.</div>' : '') +
     (canT ? '<p class="tiny mute" style="margin-top:0">Times – for a forgotten clock-out, leave etc. Leave a box empty to keep the app\'s figure.</p>' +
       '<label class="f">Day is</label><select class="i" id="fs">' + opts.map(o => '<option value="' + o + '"' + ((x.fixStatus || '') === o ? ' selected' : '') + '>' + (o ? SHIFT[o] : 'As per rota') + '</option>').join('') + '</select>' +
       '<div class="row"><div class="grow"><label class="f">In</label><input class="i" type="time" id="fi" value="' + esc(x.fixIn || '') + '"></div><div class="grow"><label class="f">Out</label><input class="i" type="time" id="fo" value="' + esc(x.fixOut || '') + '"></div></div>' +
