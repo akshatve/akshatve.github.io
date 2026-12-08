@@ -777,7 +777,7 @@ function drawPlan() {
         const c = cells[s.name + '|' + d];
         if (!c) return '<td class="c" data-k="' + esc(s.name + '|' + d) + '">+</td>';
         const ev = c.loc && r.locations.some(l => l.name === c.loc && l.type === 'Event');
-        const away = ev ? '<small>🎪 ' + esc(c.start) + '</small>' : c.loc && c.loc !== s.loc ? '<small>@' + esc(c.loc.split(' ')[0]) + '</small>' : c.shift === 'CUST' ? '<small>' + esc(c.start) + '</small>' : '';
+        const away = ev ? '<small>🎪 ' + esc(c.start) + '</small>' : c.loc && c.loc !== s.loc ? '<small>@' + esc(c.loc.split(' ')[0]) + '</small>' : c.shift === 'CUST' ? '<small>' + esc(c.start) + '–' + esc(c.end) + '</small>' : '';
         return '<td class="c ' + esc(c.shift) + '" data-k="' + esc(s.name + '|' + d) + '">' + esc(SHORT[c.shift]) + away + '</td>';
       }).join('') + '</tr>';
     });
@@ -886,15 +886,19 @@ function coverSheet(loc, d, shift) {
   const rank = x => !x.c ? 1 : x.c.shift === 'OFF' ? 3 : ['LP', 'LU', 'HOL'].indexOf(x.c.shift) >= 0 ? 4 : x.c.loc === loc ? 0 : 2;
   cand.sort((a, b) => rank(a) - rank(b) || (a.s.name < b.s.name ? -1 : 1));
   const lbl = x => !x.c ? 'not planned' : SHIFT[x.c.shift] + (x.c.loc && x.c.loc !== x.s.loc ? ' @ ' + x.c.loc : x.c.loc && x.c.loc !== loc ? ' @ ' + x.c.loc : '');
-  const sh = sheet('Who covers ' + SHIFT[shift].toLowerCase() + '?', '<p class="small" style="margin-top:0"><b>' + esc(loc) + '</b> · ' + esc(dLabel(d)) + ' · ' + esc(r.shifts[shift].start + '–' + r.shifts[shift].end) + '</p>' +
-    '<div class="seg" id="csh"><button data-s="M"' + (shift === 'M' ? ' class="on"' : '') + '>Morning</button><button data-s="E"' + (shift === 'E' ? ' class="on"' : '') + '>Evening</button></div>' +
+  const sh = sheet('Who covers ' + (SHIFT[shift] || 'the shift').toLowerCase() + '?', '<p class="small" style="margin-top:0"><b>' + esc(loc) + '</b> · ' + esc(dLabel(d)) + ' · ' + esc(r.shifts[shift].start + '–' + r.shifts[shift].end) + '</p>' +
+    '<div class="seg" id="csh"><button data-s="M"' + (shift === 'M' ? ' class="on"' : '') + '>Morning</button><button data-s="E"' + (shift === 'E' ? ' class="on"' : '') + '>Evening</button><button data-s="FULL">Full day ' + esc(r.shifts.M.start + '–' + r.shifts.E.end) + '</button></div>' +
+    '<p class="tiny mute" style="margin:4px 0 8px">Pick someone already on the other shift at this store and they get the full day ' + esc(r.shifts.M.start + '–' + r.shifts.E.end) + ' (opens and closes). Hours beyond a normal shift are paid as extra.</p>' +
     '<div class="card" style="padding:4px 12px">' + cand.map((x, i) => '<div class="person" data-i="' + i + '"><div class="av">' + esc(initials(x.s.name)) + '</div><div class="grow"><b>' + esc(x.s.name) + '</b><div class="tiny mute">' + esc(x.s.loc || 'no store') + ' · that day: ' + esc(lbl(x)) + '</div>' +
-      (x.c && x.c.shift === 'OFF' ? '<div class="tiny" style="color:var(--warn)">Uses their weekly off – paid as an extra day</div>' : x.c && ['M', 'E', 'CUST'].indexOf(x.c.shift) >= 0 && x.c.loc !== loc ? '<div class="tiny" style="color:var(--warn)">Moves them from ' + esc(x.c.loc) + '</div>' : '') + '</div><span class="mute">›</span></div>').join('') + '</div>' +
+      (x.c && x.c.shift === 'OFF' ? '<div class="tiny" style="color:var(--warn)">Uses their weekly off – paid as an extra day</div>' : x.c && x.c.loc === loc && ['M', 'E'].indexOf(x.c.shift) >= 0 ? '<div class="tiny" style="color:var(--ok)">Already on ' + esc(SHIFT[x.c.shift].toLowerCase()) + ' here → becomes full day ' + esc(r.shifts.M.start + '–' + r.shifts.E.end) + '</div>' : x.c && ['M', 'E', 'CUST'].indexOf(x.c.shift) >= 0 && x.c.loc !== loc ? '<div class="tiny" style="color:var(--warn)">Moves them from ' + esc(x.c.loc) + '</div>' : '') + '</div><span class="mute">›</span></div>').join('') + '</div>' +
     '<p class="tiny mute">Then tap Publish so staff see it.</p>');
   sh.el.querySelectorAll('#csh button').forEach(b => b.onclick = () => { shift = b.dataset.s; sh.el.querySelectorAll('#csh button').forEach(x => x.classList.toggle('on', x === b)); });
   sh.el.querySelectorAll('.person').forEach(el => el.onclick = () => {
-    const x = cand[+el.dataset.i], k = x.s.name + '|' + d, t = r.shifts[shift];
-    P.cells[k] = { shift: shift, start: t.start, end: t.end, loc: loc, note: x.s.loc && x.s.loc !== loc ? 'Covering ' + loc : '' };
+    const x = cand[+el.dataset.i], k = x.s.name + '|' + d;
+    // covering the other shift at the same store (or "Full day") = one long shift that opens and closes
+    const both = shift === 'FULL' || (x.c && x.c.loc === loc && ['M', 'E'].indexOf(x.c.shift) >= 0 && x.c.shift !== shift);
+    const t = both ? { start: r.shifts.M.start, end: r.shifts.E.end } : r.shifts[shift];
+    P.cells[k] = { shift: both ? 'CUST' : shift, start: t.start, end: t.end, loc: loc, note: both ? 'Full day – opens and closes' + (x.s.loc && x.s.loc !== loc ? ' (covering ' + loc + ')' : '') : x.s.loc && x.s.loc !== loc ? 'Covering ' + loc : '' };
     P.manual = P.manual || {}; P.manual[k] = 1; P.dirty = true; sh.close(); drawPlan(); toast(x.s.name + ' covers ' + loc + ' – remember to Publish');
   });
 }
@@ -937,9 +941,12 @@ function rotaWarnLocal() {
   return w;
 }
 function editCell(k) {
-  const P = S.plan, [name, d] = k.split('|'), c = P.cells[k] || {}, s = P.r.staff.find(x => x.name === name);
+  const P = S.plan, [name, d] = k.split('|'), c = Object.assign({}, P.cells[k] || {}), s = P.r.staff.find(x => x.name === name);
   const dw = pd(d).getDay(), offBase = offDaysOf(P.week, name).indexOf(dw) >= 0, wkend = !offBase && (dw === 0 || dw === 6), offOk = offBase || wkend;
-  const sh = sheet(name + ' · ' + dLabel(d), '<div class="pills" id="cs">' + ['M', 'E', 'OFF', 'LP', 'LU', 'HOL', 'CUST'].map(x => '<button data-s="' + x + '"' + (c.shift === x ? ' class="on"' : '') + (x === 'OFF' && !offOk ? ' disabled style="opacity:.4"' : '') + '>' + esc(SHIFT[x]) + (x === 'M' || x === 'E' ? ' ' + esc(P.r.shifts[x].start) + '–' + esc(P.r.shifts[x].end) : '') + '</button>').join('') + '</div>' +
+  const fullT = { start: P.r.shifts.M.start, end: P.r.shifts.E.end };
+  if (c.shift === 'CUST' && c.start === fullT.start && c.end === fullT.end) c.shift = 'FULL';
+  const sh = sheet(name + ' · ' + dLabel(d), '<div class="pills" id="cs">' + ['M', 'E', 'FULL', 'OFF', 'LP', 'LU', 'HOL', 'CUST'].map(x => '<button data-s="' + x + '"' + (c.shift === x ? ' class="on"' : '') + (x === 'OFF' && !offOk ? ' disabled style="opacity:.4"' : '') + '>' + (x === 'FULL' ? 'Full day ' + esc(fullT.start) + '–' + esc(fullT.end) : esc(SHIFT[x]) + (x === 'M' || x === 'E' ? ' ' + esc(P.r.shifts[x].start) + '–' + esc(P.r.shifts[x].end) : '')) + '</button>').join('') + '</div>' +
+    '<p class="tiny mute" style="margin:2px 0 6px">Full day = one person opens and closes. Hours beyond a normal shift are paid as extra.</p>' +
     (!offOk ? '<p class="tiny mute">Weekly off only on ' + esc(offDaysOfTxt(P.week, name)) + '.</p>' : '') +
     (wkend ? '<p class="tiny mute">' + (P.r.isOwner ? 'Weekend off – you are the owner, so it is approved when you save.' : '⏳ A Saturday / Sunday off needs the <b>owner\'s approval</b>. When you save, it goes to the owner; the day stays as before until approved.') + '</p>' : '') +
     '<div id="cust" style="display:' + (c.shift === 'CUST' ? 'block' : 'none') + '"><div class="row"><div class="grow"><label class="f">Start</label><input class="i" type="time" id="cst" value="' + esc(c.start || '11:00') + '"></div><div class="grow"><label class="f">End</label><input class="i" type="time" id="cen" value="' + esc(c.end || '20:00') + '"></div></div><p class="tiny mute" style="margin:4px 0 0">End earlier than start = after midnight.</p></div>' +
@@ -951,12 +958,12 @@ function editCell(k) {
   sh.el.querySelectorAll('#cs button').forEach(b => b.onclick = () => { if (b.disabled) return; setPick(b.dataset.s); });
   sh.el.querySelector('#cl').onchange = () => { const ev = P.r.locations.find(l => l.name === sh.el.querySelector('#cl').value && l.type === 'Event');
     if (ev) { setPick('CUST'); sh.el.querySelector('#cst').value = ev.dstart || '11:00'; sh.el.querySelector('#cen').value = ev.dend || '22:00'; } };
-  const cell = () => { const loc = sh.el.querySelector('#cl').value; const t = pick === 'M' || pick === 'E' ? P.r.shifts[pick] : pick === 'CUST' ? { start: sh.el.querySelector('#cst').value, end: sh.el.querySelector('#cen').value } : { start: '', end: '' };
-    return { shift: pick, start: t.start, end: t.end, loc: loc, note: sh.el.querySelector('#cn').value }; };
+  const cell = () => { const loc = sh.el.querySelector('#cl').value; const t = pick === 'M' || pick === 'E' ? P.r.shifts[pick] : pick === 'FULL' ? fullT : pick === 'CUST' ? { start: sh.el.querySelector('#cst').value, end: sh.el.querySelector('#cen').value } : { start: '', end: '' };
+    return { shift: pick === 'FULL' ? 'CUST' : pick, start: t.start, end: t.end, loc: loc, note: sh.el.querySelector('#cn').value || (pick === 'FULL' ? 'Full day – opens and closes' : '') }; };
   P.manual = P.manual || {};
   sh.el.querySelector('#cok').onclick = () => { if (!pick) return toast('Pick a shift.', true); P.cells[k] = cell(); P.manual[k] = 1; P.dirty = true; sh.close(); drawPlan(); };
   sh.el.querySelector('#cclr').onclick = () => { delete P.cells[k]; delete P.manual[k]; P.dirty = true; sh.close(); drawPlan(); };
-  sh.el.querySelector('#cweek').onclick = () => { if (['M', 'E', 'CUST'].indexOf(pick) < 0) return toast('Pick Morning, Evening or Custom first.', true);
+  sh.el.querySelector('#cweek').onclick = () => { if (['M', 'E', 'CUST', 'FULL'].indexOf(pick) < 0) return toast('Pick Morning, Evening or Custom first.', true);
     P.r.days.forEach(dd => { const kk = name + '|' + dd; if ((P.cells[kk] || {}).shift === 'OFF') return; P.cells[kk] = cell(); P.manual[kk] = 1; }); P.dirty = true; sh.close(); drawPlan(); };
 }
 /* Saturday / Sunday weekly offs planned by a manager wait for the owner. */
