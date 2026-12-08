@@ -106,6 +106,7 @@ const DEFAULT_SETTINGS = [
   ['Missed break penalty (min)', 60, 'Owner 5 Dec 2026: from "Break penalty from", a working day where the break was NOT clocked (no "Start break"), or "Back from break" was never tapped, has this many minutes taken off as unpaid instead of the normal 30-min break. 0 = off.'],
   ['Break penalty from', '2026-12-06', 'First working day the missed-break penalty above applies to.'],
   ['Staff report by (next day)', '13:00', 'Owner 5 Dec 2026: staff must tell their manager about a forgotten clock-out or break by this time the NEXT day (shown as a warning on every main page). The manager can correct the day until the end of that next day; after that the app times are final and only the owner can change them.'],
+  ['Long shift extra from', '2026-12-09', 'Owner 8 Dec 2026: from this date a Custom shift on the rota that is longer than the normal shift (e.g. 10:00–22:00 open and close) pays one normal day plus the extra planned hours as extra time (approved by the rota).'],
   ['Late grace (min)', 5, 'Coming in up to this many minutes late is not counted (the owner can excuse a late day).'],
   ['Geofence radius (m)', 200, 'Default for a location; each location can have its own radius in the Locations tab.'],
   ['Max GPS error (m)', 250, 'Clock-ins with a worse GPS reading are refused (ask the person to wait a few seconds / step near the entrance).'],
@@ -1058,6 +1059,14 @@ function dayCalc_(date, s, ro, ps, fx, live) {
   out.credited = Math.max(0, inside - ub - out.extraBreak);
   const before = setv_('Count early arrival as overtime') === 'Yes' || (earlyIn && earlyIn.approved === 'Yes') ? Math.max(0, sS - inMin) : 0;
   out.ot = Math.max(0, outMin - sE) + before;
+  // 8 Dec 2026 (owner): a planned long shift (e.g. one person opens and closes, 10 am – 10 pm) – a normal day is paid for the
+  // standard shift length; the planned hours beyond it count as extra time, approved by the rota itself.
+  const stdT = shiftTimes_('M'), std = endMin_(stdT.start, stdT.end) - toMin_(stdT.start);
+  let longExtra = 0;
+  if (shift === 'CUST' && shiftLen > std && !nonWork && date >= ymdSet_('Long shift extra from', '2026-12-09')) {
+    longExtra = Math.max(0, out.credited - Math.max(1, std - ub));
+    if (longExtra) { out.ot += longExtra; out.otApproved = (fx && n_(fx.ot) ? n_(fx.ot) : 0) + longExtra; out.longExtra = longExtra; out.flags.push('Long shift ' + t.start + '–' + t.end + ': ' + longExtra + ' min extra (planned on the rota)'); }
+  }
   if (nonWork) {
     out.status = 'Worked on ' + SHIFT_LABEL[shift].toLowerCase();
     out.credit = shift === 'LU' ? 0 : 1;                        // the off / leave itself stays paid as before
@@ -1065,7 +1074,7 @@ function dayCalc_(date, s, ro, ps, fx, live) {
     out.flags.push('Worked on ' + SHIFT_LABEL[shift].toLowerCase());
     return out;
   }
-  out.credit = round2_(Math.min(1, out.credited / Math.max(1, shiftLen - ub)));
+  out.credit = round2_(Math.min(1, (out.credited - longExtra) / Math.max(1, (longExtra || (shift === 'CUST' && shiftLen > std && date >= ymdSet_('Long shift extra from', '2026-12-09')) ? std : shiftLen) - ub)));
   if (!shift) out.flags.push('Not on the rota');
   if (heldOut && heldOut.approved === 'Pending') out.status = 'Clock-out to approve';
   else if (earlyIn && earlyIn.approved === 'Pending' && !(liveNow && open)) out.status = 'Early start to approve';
