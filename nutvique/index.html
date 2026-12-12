@@ -320,11 +320,11 @@ async function pingVer() {
     if (S.lv != null && v.lv !== S.lv && typeof refreshLists === 'function') refreshLists(true);
     S.lv = v.lv;
     if (canApprove() && v.av !== S.av) { S.av = v.av; checkApprovals(); }
-    if (can('stockView') && v.sv !== S.sv) { const first = S.sv == null; S.sv = v.sv; if (!first) { try { const x = await call('stock'); S.stock = x.stock; } catch (e) { } SK.boot = null; if (S.view === 'stock' && !$('.modal')) viewStock(); } trWaitCount(); }
+    if (can('stockView') && v.sv !== S.sv) { const first = S.sv == null; S.sv = v.sv; if (!first) { try { const x = await call('stock'); S.stock = x.stock; } catch (e) { } SK.boot = null; if (S.view === 'stock' && !$('.modal') && !formOpen()) viewStock(); } trWaitCount(); }
     if (S.pv != null && v.pv !== S.pv) {
       const b = await call('boot'); applyBoot(b); renderNav();
       const a = document.activeElement, typing = a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) && a.value;
-      if (!$('.modal') && !typing && S.view !== 'invoices' && S.view !== 'sales' && S.view !== 'count') renderView();
+      if (!$('.modal') && !typing && !formOpen() && S.view !== 'invoices' && S.view !== 'sales' && S.view !== 'count') renderView();
       toast('Prices / products updated');
     }
     S.pv = v.pv;
@@ -354,7 +354,7 @@ function shell() {
   renderNav(); go(S.view);
   if (!S.timers) {
     S.timers = true;
-    setInterval(() => { if (S.user && !document.hidden && !$('.modal') && !$('.busy') && S.view !== 'invoices' && S.view !== 'bill' && S.view !== 'sales' && S.view !== 'count') refresh(true).catch(() => { }); }, 120000);
+    setInterval(() => { if (S.user && !document.hidden && !$('.modal') && !$('.busy') && !formOpen() && S.view !== 'invoices' && S.view !== 'bill' && S.view !== 'sales' && S.view !== 'count') refresh(true).catch(() => { }); }, 120000);
     setInterval(() => { if (!canApprove() || (S.tick = (S.tick || 0) + 1) % 2 === 0) pingVer(); }, 10000);
     document.addEventListener('visibilitychange', () => { if (!document.hidden) pingVer(); });
   }
@@ -1383,7 +1383,10 @@ function cnConfirm() {
   };
 }
 /* product lines editor used by Stock in / Transfer / Stock out */
+// 12 Dec 2026: a transfer / stock-in / stock-out form with products on it is never redrawn by the automatic refreshes (they wiped the lines)
+function formOpen() { return !!(S.formBox && document.body.contains(S.formBox) && S.formLines && S.formLines.length); }
 function lineEditor(box, lines, opt) {
+  S.formBox = box; S.formLines = lines;
   const draw = () => {
     const loc = opt.loc ? opt.loc() : '';
     box.innerHTML = (lines.length ? lines.map((l, i) => { const p = S.bySku[l.sku] || { name: l.sku, unit: '' }, have = loc ? (stockOf(l.sku).q[loc] || 0) : null;
@@ -5218,7 +5221,7 @@ async function saveContact(name, phone, where) {
 </script>
 
 <div id="nv_upd" style="display:none;position:fixed;left:12px;right:12px;bottom:76px;z-index:9999;background:#1f6f43;color:#fff;padding:12px 14px;border-radius:12px;font:600 14px system-ui;box-shadow:0 4px 16px rgba(0,0,0,.3);text-align:center">A new version of the app is ready – tap here to update</div>
-<script>window.NV_BUILD = 'cedd907419';
+<script>window.NV_BUILD = '72a34b3631';
 if ('serviceWorker' in navigator) {
   var nvHad = !!navigator.serviceWorker.controller;
   navigator.serviceWorker.register('sw.js').then(function (r) { setInterval(function () { r.update().catch(function () { }); }, 15 * 60 * 1000); }).catch(function () { });
